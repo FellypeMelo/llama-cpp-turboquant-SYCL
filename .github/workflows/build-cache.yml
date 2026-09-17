@@ -3,10 +3,11 @@ name: Build Actions Cache
 on:
   workflow_dispatch: # allows manual triggering
   schedule:
-    - cron: '0 * * * *'
+    # Cache inputs change infrequently; hourly warming created 168 runs/week.
+    - cron: '0 3 * * 0'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref && github.ref || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

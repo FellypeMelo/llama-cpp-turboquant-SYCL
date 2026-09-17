@@ -22,11 +22,11 @@ on:
   pull_request:
   workflow_dispatch:
   schedule:
-    # Nightly, 04:00 UTC. Only the quality job keys off this.
-    - cron: '0 4 * * *'
+    # Weekly, 04:00 UTC. Push and PR gates still provide immediate feedback.
+    - cron: '0 4 * * 0'
 
 concurrency:
-  group: tqp-gates-${{ github.ref }}
+  group: tqp-gates-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
