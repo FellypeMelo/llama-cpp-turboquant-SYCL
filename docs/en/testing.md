@@ -88,17 +88,20 @@ Kill any llama-*/test-sycl-* procs before relinking (they hold `ggml-sycl.dll`).
    #                 bash tests/test-e2e-turbo-kv.sh
    ```
    PASS = exit 0, all configs COHERENT. **SKIPs (exit 77) when the model/llama-cli is absent**
-   (e.g. on the model-less GitHub runners), so it is a no-op in `tqp-sycl.yml` and a real gate on the
-   **self-hosted Arc box**. **Last run: PASS on B580** (3 symmetric + 6 asymmetric all coherent).
+   (e.g. on the model-less GitHub runners). CI checks that missing dependencies produce exit 77;
+   actual coherence must be tested on the **local Arc machine**. **Last run: PASS on B580** (3 symmetric + 6 asymmetric all coherent).
    Full result matrix + samples in `docs/en/benchmarks.md` ("e2e COHERENCE matrix").
 
 3. **PPL quality + speed gate (needs the reference model + wikitext)** — `scripts/turbo-quality-gate.sh`
    (turbo3 PPL < 1.05× q8_0 baseline; turbo3/q8_0 speed ratio > 0.95 @ 4K). Requires the validated
    pure-attention model (Qwen3-4B) + `wikitext-2-raw`. Not runnable when only a hybrid model is present.
 
-4. **CI** — `.github/workflows/tqp-sycl.yml` (windows-sycl + linux-sycl), separate from upstream's
-   `build.yml` (which upstream deleted); survives the sync. (The e2e coherence gate SKIPs here — no GPU/model
-   on the hosted runners; run it on the self-hosted Arc machine.)
+4. **CI** - `.github/workflows/tqp-sycl.yml` is the only workflow. Relevant pushes/PRs
+   run lightweight dispatch and shell checks (3-minute limit). Manual dispatch additionally
+   compiles the Intel SYCL CLI, server and GPU test binaries on Linux (45-minute limit).
+   No scheduled builds, artifacts or automatic releases. Hosted runners have no Intel GPU;
+   run the golden, head-dim-64, e2e and quality gates locally. Actions remains disabled in
+   repository settings until explicitly re-enabled. See [`ci/README.md`](../../ci/README.md).
 
 ### Recommended turbo KV config (quality measured 2026-07-28, Qwen3-4B, B580)
 **`-ctk q8_0 -ctv turbo3`** - K protected at 8-bit, V compressed, 2.75x less KV VRAM and within

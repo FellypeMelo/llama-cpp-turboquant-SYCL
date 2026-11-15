@@ -182,7 +182,7 @@ It is **not** a free fix. A read-only design pass established that `launch_fattn
 - **Reuse over rewrite** — the prefill fix reuses the proven f16 TILE kernel instead of hand-rolling a fragile low-bit tile loader.
 - **Fail safe, but say so** — unsupported paths (turbo context-shift, uncovered head dims) fall back rather than abort. Falling back silently turned out to be its own defect: an unsupported head_dim moves the whole attention op to the CPU backend at roughly 10x the cost, and no gate can see it, so the fallbacks now warn at cache construction (ADR-0008/0011).
 - **Honest benchmarking** — depth collapse is reported and root-caused. The root cause was corrected once: it is not "common to all quantized KV" as originally written, it is that quantized types are forced onto the VEC kernel while f16 gets the GQA-batched TILE.
-- **Reproducible delivery** — a dedicated CI/CD pipeline (`.github/workflows/tqp-sycl.yml`) auto-builds Windows + Linux SYCL on every push and publishes self-contained release packages.
+- **Minimal CI** - `.github/workflows/tqp-sycl.yml` runs lightweight checks for relevant changes and compiles Intel SYCL only on manual dispatch. GPU correctness and performance gates run locally; there are no automatic releases.
 
 ## 9. Using it
 
@@ -211,7 +211,7 @@ Pre-built binaries: see the [Releases page](https://github.com/FellypeMelo/llama
 | Cache-write rotate+quantize | `ggml/src/ggml-sycl/set_rows.cpp` |
 | Block formats / codebooks | `ggml/src/ggml-common.h`, `ggml/src/ggml.c` |
 | Golden / stress tests | `tests/test-sycl-turbo.cpp` |
-| CI/CD | `.github/workflows/tqp-sycl.yml` |
+| CI | `.github/workflows/tqp-sycl.yml` |
 
 ---
 

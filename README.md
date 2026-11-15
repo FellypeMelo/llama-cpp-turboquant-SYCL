@@ -2,7 +2,7 @@
 
 # TurboQuant+ on SYCL — rotated low-bit KV cache for Intel GPUs
 
-[![TurboQuant+ SYCL CI/CD](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml/badge.svg)](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml)
+[![Intel SYCL checks](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml/badge.svg)](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml)
 [![Release](https://img.shields.io/github/v/release/FellypeMelo/llama-cpp-turboquant-SYCL?include_prereleases&label=release)](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
@@ -103,7 +103,7 @@ Three gates protect the turbo KV-cache path, in increasing order of scope:
 1. **Golden numerical-parity test** — [`tests/test-sycl-turbo.cpp`](tests/test-sycl-turbo.cpp), runs on-device via SYCL. Checks turbo2/turbo3/turbo4 quantize/dequantize, the WHT round-trip, `set_rows`, and flash-attention (including mixed-precision K/V) against an f16 reference by cosine similarity. Documented result on the maintainer's Arc B580: **34/34 PASSED, exit 0**.
 2. **End-to-end coherence gate** — [`tests/test-e2e-turbo-kv.sh`](tests/test-e2e-turbo-kv.sh), wired into CTest as `test-e2e-turbo-kv` (labels `e2e;gpu;turbo`). Drives real `llama-cli` generation with the turbo KV cache enabled and checks the output stays on-topic and non-repetitive across the SYCL-safe symmetric and asymmetric type combinations. It needs a GPU and a local GGUF model, and exits 77 (skip) without either — so it is a no-op on GitHub-hosted CI and only a real gate on the maintainer's self-hosted Arc box.
 3. **PPL / speed quality gate** — [`scripts/turbo-quality-gate.sh`](scripts/turbo-quality-gate.sh) (turbo3 perplexity within 1.05× of the `q8_0` baseline, speed ratio > 0.95 at 4K context). Exists and is wired up, but see [Roadmap](#roadmap): it has not yet been run end-to-end for lack of a locally available pure-attention reference model plus a `wikitext-2-raw` dataset in the sessions documented so far.
-4. **CI/CD** — [`tqp-sycl.yml`](.github/workflows/tqp-sycl.yml) builds Windows and Linux SYCL binaries (including the `test-sycl-turbo` binary) on every push to `feature/turboquant-kv-cache` and on `tqp-sycl-v*` tags, publishing a GitHub Release with a self-contained Windows package on the latter. [`tqp-release.yml`](.github/workflows/tqp-release.yml) is a second, narrower packaging workflow gated on `tqp-v*` tags. **Neither hosted runner has an Intel GPU**: CI proves the build compiles and links (including gate 1's test binary), it does not execute gates 1–3 — those are run manually against real hardware.
+4. **CI** - [`tqp-sycl.yml`](.github/workflows/tqp-sycl.yml) is the only workflow. Relevant pushes and pull requests to `feature/turboquant-kv-cache` run dispatch-invariant, shell-syntax and missing-dependency checks (3-minute limit). A manual run also compiles the Intel SYCL CLI, server and GPU test binaries on one Linux runner (45-minute limit). There are no scheduled runs, build matrices, artifact uploads or automatic releases. **The hosted runner has no Intel GPU**: run gates 1-3 locally on real hardware. GitHub Actions remains disabled in repository settings until explicitly re-enabled. See [`ci/README.md`](ci/README.md).
 
 Full build flags and the exact gate commands: [`docs/en/testing.md`](docs/en/testing.md).
 
@@ -119,7 +119,7 @@ Of roughly 3,100 tracked files, the large majority (`src/`, `ggml/`, `tools/`, `
 | `ggml/src/ggml-metal/turbo-matrices.h` | Experimental Metal port of turbo2 (not part of the SYCL gates above) |
 | `src/llama-kv-cache.cpp`, `src/llama-context.cpp` | Per-layer adaptive K/V type selection, asymmetric K/V hooks |
 | `tests/test-sycl-turbo.cpp`, `tests/test-e2e-turbo-kv.sh` | The two turbo-specific test gates (see Testing & CI) |
-| `.github/workflows/tqp-sycl.yml`, `tqp-release.yml` | Fork-specific CI/CD |
+| `.github/workflows/tqp-sycl.yml` | Minimal Intel SYCL CI |
 | [`docs/en/`](docs/en/) / [`docs/pt-BR/`](docs/pt-BR/) | Fork-owned documentation, bilingual: architecture deep-dive, ADR log, benchmarks, upstream-merge runbook, testing recipe, roadmap. See [`docs/README.md`](docs/README.md) for the index. |
 
 Everything else follows the standard `llama.cpp` layout described in the unmodified README section below.

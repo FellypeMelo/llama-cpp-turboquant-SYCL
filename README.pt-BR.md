@@ -2,7 +2,7 @@
 
 # TurboQuant+ on SYCL — cache KV rotacionado de baixa precisão para GPUs Intel
 
-[![TurboQuant+ SYCL CI/CD](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml/badge.svg)](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml)
+[![Intel SYCL checks](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml/badge.svg)](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/actions/workflows/tqp-sycl.yml)
 [![Release](https://img.shields.io/github/v/release/FellypeMelo/llama-cpp-turboquant-SYCL?include_prereleases&label=release)](https://github.com/FellypeMelo/llama-cpp-turboquant-SYCL/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
@@ -105,7 +105,7 @@ Três gates protegem o caminho do cache KV turbo, em ordem crescente de abrangê
 1. **Teste golden de paridade numérica** — [`tests/test-sycl-turbo.cpp`](tests/test-sycl-turbo.cpp), roda no device via SYCL. Verifica quantização/dequantização de turbo2/turbo3/turbo4, o round-trip da WHT, o `set_rows` e o flash-attention (incluindo K/V com precisão mista) contra uma referência f16 por similaridade de cosseno. Resultado documentado na Arc B580 do mantenedor: **34/34 PASSED, exit 0**.
 2. **Gate de coerência ponta a ponta** — [`tests/test-e2e-turbo-kv.sh`](tests/test-e2e-turbo-kv.sh), integrado ao CTest como `test-e2e-turbo-kv` (labels `e2e;gpu;turbo`). Executa geração real via `llama-cli` com o cache KV turbo ligado e verifica se a saída permanece no tópico e sem repetição degenerada nas combinações de tipo simétricas e assimétricas consideradas seguras no SYCL. Precisa de GPU e de um modelo GGUF local, e retorna exit 77 (skip) sem um dos dois — por isso é um no-op na CI hospedada pelo GitHub e só é um gate real na máquina Arc self-hosted do mantenedor.
 3. **Gate de qualidade PPL/velocidade** — [`scripts/turbo-quality-gate.sh`](scripts/turbo-quality-gate.sh) (perplexidade do turbo3 dentro de 1,05× da baseline `q8_0`, razão de velocidade > 0,95 em 4K de contexto). Existe e está integrado, mas veja o Roadmap abaixo: ainda não foi executado ponta a ponta por falta, nas sessões documentadas até agora, de um modelo de referência puramente de atenção somado a um dataset `wikitext-2-raw` disponíveis localmente.
-4. **CI/CD** — [`tqp-sycl.yml`](.github/workflows/tqp-sycl.yml) compila binários SYCL para Windows e Linux (incluindo o binário `test-sycl-turbo`) a cada push em `feature/turboquant-kv-cache` e em tags `tqp-sycl-v*`, publicando nesse último caso uma GitHub Release com um pacote Windows autocontido. [`tqp-release.yml`](.github/workflows/tqp-release.yml) é um segundo workflow de empacotamento, mais restrito, acionado por tags `tqp-v*`. **Nenhum dos runners hospedados tem GPU Intel**: a CI comprova que o build compila e linka (incluindo o binário de teste do gate 1), ela não executa os gates 1–3 — esses rodam manualmente em hardware real.
+4. **CI** - [`tqp-sycl.yml`](.github/workflows/tqp-sycl.yml) e o unico workflow. Pushes e pull requests relevantes para `feature/turboquant-kv-cache` verificam invariantes de dispatch, sintaxe shell e tratamento de dependencias ausentes (limite de 3 minutos). A execucao manual tambem compila CLI, servidor e binarios de teste Intel SYCL em um runner Linux (limite de 45 minutos). Nao ha agendamentos, matrizes de build, uploads de artefatos ou releases automaticas. **O runner hospedado nao tem GPU Intel**: execute os gates 1-3 localmente no hardware real. O GitHub Actions continua desativado nas configuracoes do repositorio ate ser reativado explicitamente. Veja [`ci/README.md`](ci/README.md).
 
 Flags de build completas e os comandos exatos de cada gate: [`docs/pt-BR/testing.md`](docs/pt-BR/testing.md).
 
@@ -121,7 +121,7 @@ Dos aproximadamente 3.100 arquivos rastreados, a grande maioria (`src/`, `ggml/`
 | `ggml/src/ggml-metal/turbo-matrices.h` | Porte experimental para Metal do turbo2 (fora dos gates SYCL acima) |
 | `src/llama-kv-cache.cpp`, `src/llama-context.cpp` | Seleção adaptativa de tipo K/V por camada, hooks de K/V assimétrico |
 | `tests/test-sycl-turbo.cpp`, `tests/test-e2e-turbo-kv.sh` | Os dois gates de teste específicos do turbo (ver Testes e CI) |
-| `.github/workflows/tqp-sycl.yml`, `tqp-release.yml` | CI/CD específico do fork |
+| `.github/workflows/tqp-sycl.yml` | CI minimo para Intel SYCL |
 | [`docs/pt-BR/`](docs/pt-BR/) / [`docs/en/`](docs/en/) | Documentação própria do fork, bilíngue: aprofundamento de arquitetura, registro de ADRs, benchmarks, runbook de merge com o upstream, receita de testes, roadmap. Ver [`docs/README.md`](docs/README.md) para o índice. |
 
 Todo o restante segue a estrutura padrão do `llama.cpp`, descrita na seção upstream (em inglês) do [`README.md`](README.md).

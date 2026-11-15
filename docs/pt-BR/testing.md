@@ -95,8 +95,8 @@ retoma de onde parou. Mate qualquer processo llama-*/test-sycl-* antes de relink
    #                 bash tests/test-e2e-turbo-kv.sh
    ```
    PASS = exit 0, todas as configs COERENTES. **Faz SKIP (exit 77) quando o modelo/llama-cli está
-   ausente** (ex.: nos runners do GitHub, que não têm modelo), então é um no-op no `tqp-sycl.yml` e
-   um gate real de fato só na **máquina Arc self-hosted**. **Última execução: PASS na B580** (3
+   ausente** (ex.: nos runners do GitHub, que nao tem modelo). O CI verifica se dependencias
+   ausentes produzem exit 77; a coerencia real deve ser testada na **maquina Arc local**. **Última execução: PASS na B580** (3
    simétricas + 6 assimétricas, todas coerentes). Matriz completa de resultados + amostras em
    `docs/pt-BR/benchmarks.md` ("matriz e2e de COERÊNCIA").
 
@@ -105,9 +105,12 @@ retoma de onde parou. Mate qualquer processo llama-*/test-sycl-* antes de relink
    turbo3/q8_0 > 0,95 @ 4K). Requer o modelo de referência validado, puramente de atenção
    (Qwen3-4B), mais o `wikitext-2-raw`. Não roda quando só há um modelo híbrido disponível.
 
-4. **CI** — `.github/workflows/tqp-sycl.yml` (windows-sycl + linux-sycl), separado do `build.yml` do
-   upstream (que o upstream removeu); sobrevive ao sync. (O gate e2e de coerência faz SKIP aqui — sem
-   GPU/modelo nos runners hospedados; rode-o na máquina Arc self-hosted.)
+4. **CI** - `.github/workflows/tqp-sycl.yml` e o unico workflow. Pushes/PRs relevantes
+   executam verificacoes leves de dispatch e shell (limite de 3 minutos). A execucao manual
+   tambem compila CLI, servidor e binarios de teste Intel SYCL no Linux (limite de 45 minutos).
+   Sem builds agendados, artefatos ou releases automaticas. Runners hospedados nao tem GPU Intel;
+   rode os gates golden, head-dim-64, e2e e qualidade localmente. O Actions continua desativado
+   nas configuracoes ate ser reativado explicitamente. Veja [`ci/README.md`](../../ci/README.md).
 
 ### Configuração recomendada de KV turbo (qualidade medida em 2026-07-28, Qwen3-4B, B580)
 **`-ctk q8_0 -ctv turbo3`** — K protegido em 8 bits, V comprimido, 2,75× menos VRAM de KV e a **0,4%**

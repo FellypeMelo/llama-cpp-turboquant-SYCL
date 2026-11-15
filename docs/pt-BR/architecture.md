@@ -129,7 +129,7 @@ O que este parágrafo afirmava antes, e estava errado: que o gargalo era "ineren
 - **Reaproveitar em vez de reescrever** — a correção do prefill reaproveita o kernel f16 TILE já comprovado em vez de escrever à mão um loader de tile de baixa precisão frágil.
 - **Falhar com segurança, mas avisando** — caminhos não suportados (context-shift turbo, head dims não cobertos) recuam em vez de abortar. Recuar em silêncio virou um defeito por si só: um head_dim não coberto joga a operação de atenção inteira para o backend de CPU a ~10× o custo, e nenhum gate enxerga isso — então os fallbacks agora avisam na construção do cache (ADR-0008/0011).
 - **Benchmarking honesto** — o colapso em profundidade é reportado e tem causa raiz. A causa raiz foi corrigida uma vez: não é "comum a todo KV quantizado" como estava escrito, é que os tipos quantizados são forçados para o kernel VEC enquanto o f16 pega o TILE batched por GQA.
-- **Entrega reprodutível** — um pipeline de CI/CD dedicado (`.github/workflows/tqp-sycl.yml`) constrói automaticamente Windows + Linux SYCL a cada push e publica pacotes de release autocontidos.
+- **CI minimo** - `.github/workflows/tqp-sycl.yml` executa verificacoes leves para alteracoes relevantes e compila Intel SYCL apenas por execucao manual. Gates de corretude e desempenho na GPU rodam localmente; nao ha releases automaticas.
 
 ## 9. Usando
 
@@ -158,7 +158,7 @@ Binários pré-compilados: veja a [página de Releases](https://github.com/Felly
 | Rotação+quantização na escrita do cache | `ggml/src/ggml-sycl/set_rows.cpp` |
 | Formatos de bloco / codebooks | `ggml/src/ggml-common.h`, `ggml/src/ggml.c` |
 | Testes golden / stress | `tests/test-sycl-turbo.cpp` |
-| CI/CD | `.github/workflows/tqp-sycl.yml` |
+| CI | `.github/workflows/tqp-sycl.yml` |
 
 ---
 
