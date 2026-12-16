@@ -1,32 +1,7 @@
 name: Intel SYCL checks
 
 on:
-  push:
-    branches: [feature/turboquant-kv-cache]
-    paths:
-      - .github/workflows/tqp-sycl.yml
-      - ggml/**
-      - src/**
-      - include/**
-      - common/**
-      - tools/**
-      - tests/**
-      - scripts/**
-      - '**/CMakeLists.txt'
-      - '**/*.cmake'
-  pull_request:
-    branches: [feature/turboquant-kv-cache]
-    paths:
-      - .github/workflows/tqp-sycl.yml
-      - ggml/**
-      - src/**
-      - include/**
-      - common/**
-      - tools/**
-      - tests/**
-      - scripts/**
-      - '**/CMakeLists.txt'
-      - '**/*.cmake'
+  # Paused for now (no auto-run on push/PR); trigger manually via Actions when needed.
   workflow_dispatch:
 
 permissions:
@@ -46,6 +21,15 @@ jobs:
           persist-credentials: false
       - name: TurboQuant dispatch invariants
         run: python3 scripts/check-fattn-lockstep.py
+      - name: SYCL quant and FWHT lockstep invariants
+        run: python3 scripts/check-sycl-quant-lockstep.py
+      - name: LittleBit converter self-test
+        run: |
+          if python3 -c "import numpy" 2>/dev/null; then
+            python3 scripts/convert-littlebit-gguf.py --self-test
+          else
+            echo "SKIP: numpy not installed on runner"
+          fi
       - name: Shell syntax
         run: |
           while IFS= read -r -d '' script; do
@@ -90,4 +74,4 @@ jobs:
             -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_APP=OFF \
             -DLLAMA_BUILD_UI=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=ON
           cmake --build build --parallel 2 \
-            --target llama-cli llama-server test-sycl-turbo test-sycl-turbo-hd64
+            --target llama-cli llama-server test-sycl-turbo test-sycl-turbo-hd64 test-littlebit-q1

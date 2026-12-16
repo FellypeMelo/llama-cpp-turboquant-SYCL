@@ -1643,6 +1643,94 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
 
 ggml_tensor * llama_model_base::create_tensor(llama_model_loader & ml, const LLM_TN_IMPL & tn, const std::initializer_list<int64_t> & ne, int flags) {
     const buft_list_t * buft_list_layer = tn.bid == -1 ? nullptr : pimpl->dev_layer.at(tn.bid).buft_list;
+
+    // LITTLEBIT BEGIN
+    if (!ml.files.empty() && !(flags & TENSOR_SKIP) && !(flags & TENSOR_DUPLICATED) &&
+        ml.get_tensor_meta(tn.str().c_str()) == nullptr &&
+        tn.suffix != nullptr && strcmp(tn.suffix, "weight") == 0 && ne.size() == 2) {
+        llm_tensor_info info {};
+        bool has_info = true;
+        try {
+            info = llm_tensor_info_for(tn.tensor);
+        } catch (const std::out_of_range &) {
+            has_info = false;
+        }
+
+        if (has_info && info.op == GGML_OP_MUL_MAT) {
+            const LLM_TN_IMPL tn_v(tn.arch, tn.tensor, "lb_v", tn.bid, tn.xid);
+            const LLM_TN_IMPL tn_u(tn.arch, tn.tensor, "lb_u", tn.bid, tn.xid);
+            const ggml_tensor * t_v_meta = ml.get_tensor_meta(tn_v.str().c_str());
+            const ggml_tensor * t_u_meta = ml.get_tensor_meta(tn_u.str().c_str());
+
+            if (t_v_meta != nullptr && t_u_meta != nullptr) {
+                const int64_t d_in  = ne.begin()[0];
+                const int64_t d_out = ne.begin()[1];
+                const int64_t r_pad = t_v_meta->ne[1];
+                const int64_t qk1_0 = ggml_blck_size(GGML_TYPE_Q1_0);
+
+                if (r_pad <= 0 || t_v_meta->ne[0] != d_in || t_u_meta->ne[0] != r_pad || t_u_meta->ne[1] != d_out) {
+                    throw std::runtime_error(format(
+                        "invalid LittleBit tensor shapes for '%s': expected lb_v=[%lld, r] lb_u=[r, %lld], got lb_v=[%lld, %lld] lb_u=[%lld, %lld]",
+                        tn.str().c_str(), (long long) d_in, (long long) d_out,
+                        (long long) t_v_meta->ne[0], (long long) t_v_meta->ne[1],
+                        (long long) t_u_meta->ne[0], (long long) t_u_meta->ne[1]));
+                }
+                if ((t_v_meta->type == GGML_TYPE_Q1_0 && (d_in % qk1_0 != 0)) ||
+                    (t_u_meta->type == GGML_TYPE_Q1_0 && (r_pad % qk1_0 != 0))) {
+                    throw std::runtime_error(format(
+                        "LittleBit Q1_0 tensor '%s' requires d_in (%lld) and rank (%lld) to be multiples of %lld (QK1_0); pad rank in converter",
+                        tn.str().c_str(), (long long) d_in, (long long) r_pad, (long long) qk1_0));
+                }
+
+                const int req_flags = flags & ~(TENSOR_NOT_REQUIRED | TENSOR_SKIP_IF_VIRTUAL);
+                const int opt_flags = TENSOR_NOT_REQUIRED;
+
+                llama_littlebit_weight entry;
+                entry.v = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer, tn_v, {d_in, r_pad}, req_flags);
+                entry.u = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer, tn_u, {r_pad, d_out}, req_flags);
+                entry.g = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
+                    LLM_TN_IMPL(tn.arch, tn.tensor, "lb_g", tn.bid, tn.xid), {d_in}, opt_flags);
+                entry.c = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
+                    LLM_TN_IMPL(tn.arch, tn.tensor, "lb_c", tn.bid, tn.xid), {r_pad}, opt_flags);
+                entry.h = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
+                    LLM_TN_IMPL(tn.arch, tn.tensor, "lb_h", tn.bid, tn.xid), {d_out}, opt_flags);
+
+                const LLM_TN_IMPL tn_vr(tn.arch, tn.tensor, "lb_v_r", tn.bid, tn.xid);
+                const LLM_TN_IMPL tn_ur(tn.arch, tn.tensor, "lb_u_r", tn.bid, tn.xid);
+                const ggml_tensor * t_vr_meta = ml.get_tensor_meta(tn_vr.str().c_str());
+                const ggml_tensor * t_ur_meta = ml.get_tensor_meta(tn_ur.str().c_str());
+                if (t_vr_meta != nullptr && t_ur_meta != nullptr) {
+                    const int64_t r_res = t_vr_meta->ne[1];
+                    if (r_res <= 0 || t_vr_meta->ne[0] != d_in || t_ur_meta->ne[0] != r_res || t_ur_meta->ne[1] != d_out) {
+                        throw std::runtime_error(format(
+                            "invalid LittleBit residual shapes for '%s': lb_v_r=[%lld, %lld] lb_u_r=[%lld, %lld]",
+                            tn.str().c_str(),
+                            (long long) t_vr_meta->ne[0], (long long) t_vr_meta->ne[1],
+                            (long long) t_ur_meta->ne[0], (long long) t_ur_meta->ne[1]));
+                    }
+                    if ((t_vr_meta->type == GGML_TYPE_Q1_0 && (d_in % qk1_0 != 0)) ||
+                        (t_ur_meta->type == GGML_TYPE_Q1_0 && (r_res % qk1_0 != 0))) {
+                        throw std::runtime_error(format(
+                            "LittleBit residual Q1_0 tensor '%s' requires d_in (%lld) and rank (%lld) to be multiples of %lld",
+                            tn.str().c_str(), (long long) d_in, (long long) r_res, (long long) qk1_0));
+                    }
+                    entry.v_r = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer, tn_vr, {d_in, r_res}, req_flags);
+                    entry.u_r = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer, tn_ur, {r_res, d_out}, req_flags);
+                    entry.g_r = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
+                        LLM_TN_IMPL(tn.arch, tn.tensor, "lb_g_r", tn.bid, tn.xid), {d_in}, opt_flags);
+                    entry.c_r = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
+                        LLM_TN_IMPL(tn.arch, tn.tensor, "lb_c_r", tn.bid, tn.xid), {r_res}, opt_flags);
+                    entry.h_r = ml.create_tensor(hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
+                        LLM_TN_IMPL(tn.arch, tn.tensor, "lb_h_r", tn.bid, tn.xid), {d_out}, opt_flags);
+                }
+
+                littlebit_weights.emplace(entry.v, entry);
+                return entry.v;
+            }
+        }
+    }
+    // LITTLEBIT END
+
     return ml.create_tensor(
         hparams, &pimpl->cpu_buft_list, pimpl->dev_input.buft_list, pimpl->dev_output.buft_list, buft_list_layer,
         tn, ne, flags);

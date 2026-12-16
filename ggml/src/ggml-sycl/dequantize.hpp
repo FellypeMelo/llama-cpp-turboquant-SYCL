@@ -312,6 +312,22 @@ static __dpct_inline__ void dequantize_q1_0(const void *vx, const int64_t ib,
     v.y() = (2 * bit_1 - 1) * d;
 }
 
+static __dpct_inline__ void dequantize_q2_0(const void *vx, const int64_t ib,
+                                            const int iqs, dfloat2 &v) {
+    const block_q2_0 * x = (const block_q2_0 *) vx;
+    const dfloat d = x[ib].d;
+
+    const int idx0 = iqs + 0;
+    const int idx1 = iqs + 1;
+
+    const int q0 = (x[ib].qs[idx0 / 4] >> ((idx0 % 4) * 2)) & 0x03;
+    const int q1 = (x[ib].qs[idx1 / 4] >> ((idx1 % 4) * 2)) & 0x03;
+
+    // 00=-1, 01=0, 10=+1, 11=+2
+    v.x() = (q0 - 1) * d;
+    v.y() = (q1 - 1) * d;
+}
+
 static __dpct_inline__ void dequantize_nvfp4(const void *vx, const int64_t ib,
                                              const int iqs, dfloat2 &v) {
     const block_nvfp4 & xb = ((const block_nvfp4 *) vx)[ib];

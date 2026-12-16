@@ -623,6 +623,10 @@ struct llama_model {
     // for keeping track of associated LoRA adapters
     std::unordered_set<llama_adapter_lora *> loras;
 
+    // LITTLEBIT BEGIN
+    llama_littlebit_map littlebit_weights;
+    // LITTLEBIT END
+
     // statically allocated context for assigning
     struct llama_meta_device_get_split_state_userdata get_split_state_ud;
 

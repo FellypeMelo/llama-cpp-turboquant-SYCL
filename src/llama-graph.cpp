@@ -1343,6 +1343,9 @@ llm_graph_context::llm_graph_context(const llm_graph_params & params) :
     loras            (params.loras),
     mctx             (params.mctx),
     cross            (params.cross),
+    // LITTLEBIT BEGIN
+    littlebit_weights(params.littlebit_weights),
+    // LITTLEBIT END
     samplers         (params.samplers),
     cb_func          (params.cb),
     res              (params.res),
@@ -1369,7 +1372,41 @@ ggml_tensor * llm_graph_context::build_lora_mm(
           ggml_tensor * w,
           ggml_tensor * cur,
           ggml_tensor * w_s) const {
-    ggml_tensor * res = ggml_mul_mat(ctx0, w, cur);
+    // LITTLEBIT BEGIN
+    ggml_tensor * res = nullptr;
+    if (littlebit_weights != nullptr && !littlebit_weights->empty()) {
+        auto it = littlebit_weights->find(w);
+        if (it != littlebit_weights->end()) {
+            const auto & lb = it->second;
+            auto apply_scale = [&](ggml_tensor * x, ggml_tensor * s) -> ggml_tensor * {
+                if (!s) {
+                    return x;
+                }
+                if (s->type != x->type) {
+                    s = ggml_cast(ctx0, s, x->type);
+                }
+                return ggml_mul(ctx0, x, s);
+            };
+            auto build_branch = [&](ggml_tensor * x, ggml_tensor * v, ggml_tensor * u,
+                                    ggml_tensor * g, ggml_tensor * c, ggml_tensor * h) -> ggml_tensor * {
+                ggml_tensor * y = apply_scale(x, g);
+                y = ggml_mul_mat(ctx0, v, y);
+                y = apply_scale(y, c);
+                y = ggml_mul_mat(ctx0, u, y);
+                return apply_scale(y, h);
+            };
+
+            res = build_branch(cur, lb.v, lb.u, lb.g, lb.c, lb.h);
+            if (lb.v_r && lb.u_r) {
+                ggml_tensor * yr = build_branch(cur, lb.v_r, lb.u_r, lb.g_r, lb.c_r, lb.h_r);
+                res = ggml_add(ctx0, res, yr);
+            }
+        }
+    }
+    if (!res) {
+        res = ggml_mul_mat(ctx0, w, cur);
+    }
+    // LITTLEBIT END
 
     if (w_s) {
         res = ggml_mul(ctx0, res, w_s);

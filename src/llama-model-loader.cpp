@@ -1125,12 +1125,21 @@ struct ggml_tensor * llama_model_loader::create_tensor(
         // tensors with "bias" suffix are always used with GGML_OP_ADD or GGML_OP_ADD_ID
         ggml_op op;
         bool bias = tn.suffix != nullptr && strcmp(tn.suffix, "bias") == 0;
+        // LITTLEBIT BEGIN
+        bool lb_scale = tn.suffix != nullptr && (
+            strcmp(tn.suffix, "lb_g")   == 0 || strcmp(tn.suffix, "lb_c")   == 0 || strcmp(tn.suffix, "lb_h")   == 0 ||
+            strcmp(tn.suffix, "lb_g_r") == 0 || strcmp(tn.suffix, "lb_c_r") == 0 || strcmp(tn.suffix, "lb_h_r") == 0);
+        // LITTLEBIT END
         if (bias) {
             if (info.op == GGML_OP_MUL_MAT_ID) {
                 op = GGML_OP_ADD_ID;
             } else {
                 op = GGML_OP_ADD;
             }
+        // LITTLEBIT BEGIN
+        } else if (lb_scale) {
+            op = GGML_OP_MUL;
+        // LITTLEBIT END
         } else {
             op = info.op;
         }

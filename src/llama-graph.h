@@ -11,10 +11,31 @@
 #include <set>
 #include <functional>
 #include <map>
+#include <unordered_map>
 
 struct ggml_cgraph;
 struct ggml_context;
 struct ggml_tensor;
+
+// LITTLEBIT BEGIN
+// Low-rank binary factorization reusing GGML_TYPE_Q1_0:
+//   W_pri = diag(h) * U * diag(c) * V^T * diag(g)  (+ optional residual _r branch)
+// Typically c is folded into V's Q1_0 block scales and h into U's Q1_0 block scales,
+// leaving only g (1D input scale), v [d_in, r_pad] (Q1_0), and u [r_pad, d_out] (Q1_0).
+struct llama_littlebit_weight {
+    struct ggml_tensor * v   = nullptr;
+    struct ggml_tensor * u   = nullptr;
+    struct ggml_tensor * g   = nullptr;
+    struct ggml_tensor * c   = nullptr;
+    struct ggml_tensor * h   = nullptr;
+    struct ggml_tensor * v_r = nullptr;
+    struct ggml_tensor * u_r = nullptr;
+    struct ggml_tensor * g_r = nullptr;
+    struct ggml_tensor * c_r = nullptr;
+    struct ggml_tensor * h_r = nullptr;
+};
+using llama_littlebit_map = std::unordered_map<const struct ggml_tensor *, llama_littlebit_weight>;
+// LITTLEBIT END
 
 struct llama_cparams;
 struct llama_layer;
@@ -707,6 +728,10 @@ struct llm_graph_params {
 
     llm_graph_result * res;
 
+    // LITTLEBIT BEGIN
+    const llama_littlebit_map * littlebit_weights = nullptr;
+    // LITTLEBIT END
+
     // return true if the "other" params would result in a graph with the same topology as with the current params
     //   having the same topology allows us to reuse the graph in some cases
     bool allow_reuse(const llm_graph_params & other) const {
@@ -777,7 +802,10 @@ struct llm_graph_params {
             gtype == other.gtype &&
             cvec  == other.cvec  &&
             loras == other.loras &&
-            cross == other.cross;
+            cross == other.cross &&
+            // LITTLEBIT BEGIN
+            littlebit_weights == other.littlebit_weights;
+            // LITTLEBIT END
     }
 };
 
@@ -923,6 +951,9 @@ struct llm_graph_context {
     const llama_adapter_loras    * loras;
     const llama_memory_context_i * mctx;
     const llama_cross            * cross;
+    // LITTLEBIT BEGIN
+    const llama_littlebit_map    * littlebit_weights = nullptr;
+    // LITTLEBIT END
 
     std::map<llama_seq_id, llama_sampler *> samplers;
 

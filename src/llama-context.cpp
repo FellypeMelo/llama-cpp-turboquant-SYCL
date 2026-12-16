@@ -2384,9 +2384,12 @@ llm_graph_params llama_context::graph_params(
         /*.mctx        =*/ mctx,
         /*.cross       =*/ &cross,
         /*.samplers    =*/ sampling.samplers,
-        /*.n_outputs   =*/ n_outputs,
-        /*.cb          =*/ graph_get_cb(),
-        /*.res         =*/ res,
+        /*.n_outputs         =*/ n_outputs,
+        /*.cb                =*/ graph_get_cb(),
+        /*.res               =*/ res,
+        // LITTLEBIT BEGIN
+        /*.littlebit_weights =*/ &model.littlebit_weights,
+        // LITTLEBIT END
     };
 }
 

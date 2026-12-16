@@ -70,6 +70,34 @@ inline void cpy_blck_f32_q1_0(const char * cxi, char * cdsti) {
     }
 }
 
+inline void cpy_blck_f32_q2_0(const char * cxi, char * cdsti) {
+    const float * xi   = (const float *) cxi;
+    block_q2_0 *  dsti = (block_q2_0 *) cdsti;
+
+    float amax = 0.0f;
+    for (int j = 0; j < QK2_0; ++j) {
+        const float a = sycl::fabs((float) xi[j]);
+        if (a > amax) {
+            amax = a;
+        }
+    }
+
+    const float d  = amax;
+    const float id = d > 0.0f ? 1.0f / d : 0.0f;
+
+    dsti->d = d;
+
+    for (int j = 0; j < QK2_0 / 4; ++j) {
+        dsti->qs[j] = 0;
+    }
+
+    for (int j = 0; j < QK2_0; ++j) {
+        int q = (int) sycl::round((float) (xi[j] * id)) + 1;
+        q = q < 0 ? 0 : (q > 3 ? 3 : q);
+        dsti->qs[j / 4] |= ((uint8_t) q << ((j % 4) * 2));
+    }
+}
+
 inline int best_index_mxfp4(const float x, const float e) {
     int best_index = 0;
     float best_err = sycl::fabs((float) (kvalues_mxfp4[0] * e - x));

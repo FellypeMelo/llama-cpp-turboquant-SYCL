@@ -344,6 +344,35 @@ vec_dot_q1_0_q8_1(const void *__restrict__ vbq,
     return d1 * bq8_1_chunk->ds[0] * sumi;
 }
 
+#define VDR_Q2_0_Q8_1_MMVQ 1
+#define VDR_Q2_0_Q8_1_MMQ  2
+
+static __dpct_inline__ float
+vec_dot_q2_0_q8_1(const void *__restrict__ vbq,
+                  const block_q8_1 *__restrict__ bq8_1, const int &iqs) {
+
+    const block_q2_0 * bq2_0 = (const block_q2_0 *) vbq;
+
+    const block_q8_1 * bq8_1_chunk = bq8_1 + iqs;
+    const float        d2          = bq2_0->d;
+    const uint8_t *    qs          = bq2_0->qs + iqs * 8;
+
+    int sumi = 0;
+#pragma unroll
+    for (int b = 0; b < 8; ++b) {
+        const uint8_t byte = qs[b];
+        const int v0 = ((int) ((byte >> 0) & 0x03)) - 1;
+        const int v1 = ((int) ((byte >> 2) & 0x03)) - 1;
+        const int v2 = ((int) ((byte >> 4) & 0x03)) - 1;
+        const int v3 = ((int) ((byte >> 6) & 0x03)) - 1;
+        const int vi = (v0 & 0xFF) | ((v1 & 0xFF) << 8) | ((v2 & 0xFF) << 16) | ((v3 & 0xFF) << 24);
+        const int u  = get_int_from_int8_aligned(bq8_1_chunk->qs, b);
+        sumi         = ggml_sycl_dp4a(vi, u, sumi);
+    }
+
+    return d2 * bq8_1_chunk->ds[0] * sumi;
+}
+
 // VDR = vec dot ratio, how many contiguous integers each thread processes when the vec dot kernel is called
 // MMVQ = mul_mat_vec_q, MMQ = mul_mat_q
 

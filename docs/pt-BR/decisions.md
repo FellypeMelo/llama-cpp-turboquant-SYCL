@@ -868,3 +868,59 @@ O macro emite D=64, mas nenhum tensor turbo de 64 colunas pode existir (`blck_si
 sempre padda antes. As instancias D=64 turbo sao codigo morto - compiladas em todo build AOT e nunca
 executadas. Deixadas no lugar de proposito: remove-las mexe na tabela de dispatch por ganho de tempo
 de compilacao, e a regra vale aqui tambem. Registrado para quem for medir custo de AOT depois.
+
+---
+
+## ADR-0012 - Bonsai 1-bit (`Q1_0`), LittleBit-2 (`0.1-0.55 bpw`) e Bonsai 2/2.5 (`Q2_0` + FWHT) no SYCL
+
+**Data:** 2026-11-29
+**Status:** Aceito (Fase 1/2/3 implementadas; CPU + matematica SYCL validadas localmente; compilacao oneAPI e Arc B580 pendentes)
+
+### Contexto
+Para combinar compressao de pesos (Bonsai 1-bit `Q1_0`, sub-1-bit LittleBit-2 e Bonsai 2/2.5 `Q2_0`
+com Hadamard dobrado) com TurboQuant KV-cache na Arc B580 12 GB sem reescrever o runtime fora
+do C++/SYCL:
+1. O backend SYCL ja implementava `GGML_TYPE_Q1_0` (`QK1_0=128`, 18 B/bloco = 1.125 bpw) em `vecdotq.hpp`,
+   `mmvq.cpp`, `dmmv.cpp`, `convert.cpp` e `getrows.cpp`, mas `ggml-sycl.cpp` tinha dois desvios:
+   - `ggml_sycl_supports_reorder_*` anunciava `Q1_0`, embora `reorder_qw()` nao trate `Q1_0`;
+   - `do_ggml_backend_sycl_device_supports_op()` aceitava `MUL_MAT`/`CPY` para tipos sem kernel SYCL
+     (como `GGML_TYPE_Q2_0`, `TQ1_0`, `TQ2_0`), causando `GGML_ABORT` tardio em runtime.
+2. Modelos sub-1-bit (LittleBit-2, 0.1-0.55 bpw) usam fatoracao de baixo posto
+   `W = diag(h) * U * diag(c) * V^T * diag(g)` (+ ramo residual opcional), que nao requer novo
+   `ggml_type` nem kernel SYCL proprio se reusar `GGML_TYPE_Q1_0` no grafo.
+3. Modelos Bonsai 2/2.5 usam `GGML_TYPE_Q2_0` (`QK2_0=64`, 18 B/bloco = 2.25 bpw) e ativacoes
+   transformadas via Walsh-Hadamard rapido (`GGML_HINT_SRC0_IS_HADAMARD`).
+
+### Decisao
+1. **Blindagem SYCL (Fase 1):**
+   - Remover `GGML_TYPE_Q1_0` de `ggml_sycl_supports_reorder_*`, preservando explicitamente o roteamento
+     de `Q1_0` e `Q2_0` para `MMVQ` em `ggml_sycl_mul_mat()` quando `!g_ggml_sycl_prioritize_dmmv`.
+   - Adicionar `ggml_sycl_supports_mul_mat_src0_type()` mantendo `TQ1_0` e `TQ2_0` bloqueados em
+     `MUL_MAT`/`MUL_MAT_ID`/`CPY`, com guarda automatizada em `scripts/check-sycl-quant-lockstep.py`.
+2. **LittleBit-2 sobre `Q1_0` (Fase 2, isolado em `// LITTLEBIT BEGIN/END`):**
+   - Carregar `lb_v` / `lb_u` (`Q1_0`) e escalas opcionais `lb_g`, `lb_c`, `lb_h` (+ `_r` residual) em
+     `llama_model_base::create_tensor()` quando o tensor `.weight` original nao existe no GGUF.
+   - Expandir a projecao fatorada apenas dentro de `llm_graph_context::build_lora_mm()`, mantendo
+     todos os arquivos `src/models/*.cpp` intactos.
+   - Impor `rank % 128 == 0` no loader e fazer zero-padding de rank (`d = 0.0` nas linhas extras de
+     `lb_v`) em `scripts/convert-littlebit-gguf.py` para satisfazer `GGML_ASSERT(ncols % QK1_0 == 0)`
+     em `mmvq.cpp`.
+3. **Bonsai 2/2.5 (`Q2_0` + `FWHT` SYCL) implementados (Fase 3):**
+   - Kernels `GGML_TYPE_Q2_0` implementados em `dequantize.hpp`, `vecdotq.hpp`, `mmvq.cpp`, `dmmv.cpp`,
+     `convert.cpp`, `getrows.cpp`, `cpy.{hpp,cpp}`, `set_rows.cpp` e `ggml-sycl.cpp`.
+   - Fast-path `FWHT` implementado em `ggml/src/ggml-sycl/fwht.{hpp,cpp}` para `N in {64, 128, 256, 512}`
+     e subgrupos 16/32 via `GGML_HINT_SRC0_IS_HADAMARD` em `ggml_sycl_mul_mat()`.
+   - Suporte de arquitetura `Qwen3.8` e sinalizacao Hadamard no grafo (PR `#29600` / upstream `>= b11556`)
+     seguem pendentes de merge/cherry-pick futuro do `upstream`.
+
+### Validacao e pendencias
+- **Validado localmente (Linux x86_64 CPU, sem oneAPI/B580 nesta maquina):** `check-fattn-lockstep.py`,
+  `check-sycl-quant-lockstep.py`, `convert-littlebit-gguf.py --self-test`, compilacao C++ limpa de `src/`
+  e execucao completa de `tests/test-littlebit-q1.cpp` (backend ops `Q1_0`/`Q2_0`, `GET_ROWS`/`SET_ROWS`,
+  GGUF sintetico end-to-end via `llama_decode`, teste negativo de shape e simulacao host bit-exata dos
+  kernels `vec_dot_q1_0_q8_1`/`vec_dot_q2_0_q8_1` e `FWHT` para `WARP_SIZE` 16/32).
+- **Pendente em CI oneAPI e silicio real (Arc B580 `bmg_g21`):** rodar workflow `Intel SYCL checks`
+  (`.github/workflows/tqp-sycl.yml`) para compilacao AOT `icpx` e, no hardware real, executar
+  `scripts/validate-bonsai-littlebit-sycl.sh --require-gpu` com `test-littlebit-q1`, `test-backend-ops`,
+  `test-sycl-turbo` e GGUFs reais Bonsai `Q1_0` / LittleBit-2 / Bonsai 2.5 `Q2_0`.
+
